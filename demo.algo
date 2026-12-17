@@ -1,0 +1,50 @@
+Algorithm Demo
+
+Constants
+    LIMIT := 100
+    STEP := 10
+    PI := 3.14159
+
+Variables
+    a, b, result : Integer
+    average : Real
+    valid : Boolean
+
+Begin
+    Write("Enter two integers:")
+    Read(a)
+    Read(b)
+
+    // Arithmetic
+    result := (a + b) * 2
+    average := (a + b) / 2
+
+    Write("Result: ", result)
+    Write("Average: ", average)
+
+    // Comparisons and Boolean expressions
+    valid := result > 0 and a <> b
+
+    If valid Then
+        Write("Input is valid")
+    Else
+        Write("Input is invalid")
+    EndIf
+
+    // Nested conditionals
+    If result >= LIMIT Then
+        Write("Large result")
+    ElseIf result > 0 Then
+        Write("Small result")
+    Else
+        Write("Non-positive result")
+    EndIf
+
+    // While loop
+    While result < LIMIT Do
+        result := result + STEP
+        Write("Current result: ", result)
+    EndWhile
+
+    Write("Final result: ", result)
+End

@@ -1,0 +1,59 @@
+Program       -> Header Body
+
+Header        -> "Algorithm" IDENT Constants? Variables?
+
+Constants     -> "Constants" ConstantDecl*
+ConstantDecl  -> IDENT ":=" Literal
+
+Variables     -> "Variables" Declaration*
+Declaration   -> Vars ":" Type
+
+Vars          -> IDENT ("," IDENT)*
+
+Type          -> "Integer" | "Real" | "Boolean"
+
+Body          -> "Begin" Instruction* "End"
+
+Instruction   -> Write
+               | Read
+               | Assign
+               | Condition
+               | While
+
+Write         -> "Write" "(" Args ")"
+Read          -> "Read" "(" Vars ")"
+Assign        -> IDENT ":=" Expr
+
+Args          -> Expr ("," Expr)*
+
+Condition     -> "If" Expr "Then"
+                    Instruction*
+                ("ElseIf" Expr "Then"
+                    Instruction*)*
+                ("Else"
+                    Instruction*)?
+                "EndIf"
+
+While         -> "While" Expr "Do"
+                    Instruction*
+                "EndWhile"
+
+Expr          -> Or
+
+Or            -> And ("or" And)*
+And           -> Not ("and" Not)*
+Not           -> "not" Not | Equality
+
+Equality      -> Comparison (("=" | "<>") Comparison)*
+Comparison    -> Term ((">" | "<" | "<=" | ">=") Term)*
+Term          -> Factor (("+" | "-") Factor)*
+Factor        -> Unary (("*" | "/" | "mod" | "div") Unary)*
+Unary         -> "-" Unary
+               | Primary
+
+Primary       -> Literal
+               | IDENT
+               | "(" Expr ")"
+
+Literal       -> INTEGER | FLOAT | STRING
+               | "True" | "False"
