@@ -46,9 +46,11 @@ impl<'a, T: Copy + PartialEq<T>> BufferReader<'a, T> {
         true
     }
 
-    pub fn next(&mut self, target: impl PartialEq<T>) {
+    pub fn skip_until(&mut self, target: impl PartialEq<T>) -> bool {
         while !self.is_eof() {
-            if self.read().map_or(false, |e| { target == e }) { return };
+            if self.read().map_or(false, |e| { target == e }) { return true; };
         }
+
+        false
     }
 }

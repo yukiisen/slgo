@@ -19,7 +19,7 @@ static KEYWORDS: LazyLock<HashMap<&str, TokenType>> = std::sync::LazyLock::new(|
     ("If"       , TokenType::If),
     ("Then"     , TokenType::Then),
     ("ElseIf"   , TokenType::ElseIf),
-    ("Else"     , TokenType::ElseIf),
+    ("Else"     , TokenType::Else),
     ("EndIf"    , TokenType::EndIf),
     ("While"    , TokenType::While),
     ("Do"       , TokenType::Do),
@@ -27,7 +27,10 @@ static KEYWORDS: LazyLock<HashMap<&str, TokenType>> = std::sync::LazyLock::new(|
     ("or"       , TokenType::Or),
     ("and"      , TokenType::And),
     ("not"      , TokenType::Not),
-    ("div"      , TokenType::Div),
+    ("div"      , TokenType::IntDiv),
+    ("mod"      , TokenType::Mod),
+    ("True"     , TokenType::Bool(true)),
+    ("False"    , TokenType::Bool(false)),
 ]));
 
 
@@ -119,7 +122,7 @@ impl<'a> Scanner<'a> {
         Ok(tokens)
     }
 
-    pub fn get_token(&mut self) -> Result<Option<Token>> {
+    fn get_token(&mut self) -> Result<Option<Token>> {
         let c = self.source.read()
             .expect("get_token requires checking eof first"); // this should not panic unless something unexpected
                                                               // happens
@@ -145,7 +148,8 @@ impl<'a> Scanner<'a> {
             // comments
             '/' => {
                 return if self.source.matches('/' as u8) {
-                    self.source.next('\n' as u8);
+                    self.source.skip_until('\n' as u8);
+                    self.source.cursor -= 1;
                     Ok(None)
                 } else {
                     Ok(Some(Token { 
@@ -183,7 +187,7 @@ impl<'a> Scanner<'a> {
 
             // strings
             '"' => {
-                self.source.next('"' as u8);
+                self.source.skip_until('"' as u8);
 
                 let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
                 let end = chars.len() - 2;

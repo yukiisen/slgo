@@ -5,18 +5,14 @@ mod bufreader;
 
 use std::env;
 use std::fs;
-use std::error::Error;
-use std::time::Duration;
-use thiserror;
 
 use crate::scanner::Scanner;
-use crate::scanner::TokenType;
 
 fn main() -> utils::Result<()> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("Error: No input file");
-        return Ok(());
+        std::process::exit(1);
     }
 
     let filename = &args[1];
