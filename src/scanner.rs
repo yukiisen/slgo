@@ -1,5 +1,5 @@
 use crate::bufreader::*;
-use crate::utils::Result;
+use std::num::ParseFloatError;
 use std::str::FromStr;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -91,8 +91,20 @@ pub enum ScannerError {
         token: char,
         line: usize,
         column: usize,
-    }
+    },
+    #[error("Unterminated string ({line}:{column})")]
+    UnterminatedString {
+        line: usize,
+        column: usize,
+    },
+    #[error("Invalid number ({line}:{column})")]
+    InvalidInteger {
+        line: usize,
+        column: usize,
+    },
 }
+
+type Result<T> = std::result::Result<T, ScannerError>;
 
 pub struct Scanner<'a> {
     source: BufferReader<'a, u8>,
@@ -187,7 +199,9 @@ impl<'a> Scanner<'a> {
 
             // strings
             '"' => {
-                self.source.skip_until('"' as u8);
+                if !self.source.skip_until('"' as u8) {
+                    return Err(ScannerError::UnterminatedString { line: self.line, column: self.column });
+                }
 
                 let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
                 let end = chars.len() - 2;
@@ -213,6 +227,10 @@ impl<'a> Scanner<'a> {
             while is_digit(self.source.peek().unwrap_or(0) as char) { self.source.read(); }
 
             if self.source.matches('.' as u8) {
+                if !is_digit(self.source.peek().unwrap_or(0) as char) {
+                    return Err(ScannerError::UnexpectedToken { token: self.source.read().unwrap_or(0) as char, line: self.line, column: self.column })
+                }
+
                 is_float = true;
                 while is_digit(self.source.peek().unwrap_or(0) as char) { self.source.read(); }
             }
@@ -221,10 +239,10 @@ impl<'a> Scanner<'a> {
             let content = String::from_iter(chars);
 
             return if is_float {
-                let num = f64::from_str(&content)?;
+                let num = f64::from_str(&content).map_err(|e| ScannerError::InvalidInteger { line: self.line, column: self.column })?;
                 Ok(Some(Token { kind: TokenType::Float(num), line: self.line, column: self.column }))
             } else {
-                let num = i64::from_str(&content)?;
+                let num = i64::from_str(&content).map_err(|e| ScannerError::InvalidInteger { line: self.line, column: self.column })?;
                 Ok(Some(Token { kind: TokenType::Int(num), line: self.line, column: self.column }))
             }
         }
@@ -243,9 +261,7 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        Err(Box::new(
-            ScannerError::UnexpectedToken { token: c as char, line: self.line, column: self.column }
-        ))
+        Err(ScannerError::UnexpectedToken { token: c as char, line: self.line, column: self.column })
     }
 }
 
