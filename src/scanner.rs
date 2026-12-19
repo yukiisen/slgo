@@ -39,7 +39,7 @@ pub enum TokenType {
     // one character
     Comma, Colon, 
     Eql, Greater, Less, 
-    Add, Sub, Div, Mul, Mod, 
+    Add, Sub, Div, Mul,
     LeftParen, RightParen,
 
     // two characters
@@ -56,7 +56,7 @@ pub enum TokenType {
     Begin, End, Write, Read, 
     If, Then, ElseIf, EndIf, Else, 
     While, Do, EndWhile,
-    Or, And, Not, IntDiv,
+    Or, And, Not, IntDiv, Mod,
 
     Eof,
 }
@@ -98,7 +98,7 @@ pub enum ScannerError {
         column: usize,
     },
     #[error("Invalid number ({line}:{column})")]
-    InvalidInteger {
+    InvalidNumber {
         line: usize,
         column: usize,
     },
@@ -160,8 +160,9 @@ impl<'a> Scanner<'a> {
             // comments
             '/' => {
                 return if self.source.matches('/' as u8) {
-                    self.source.skip_until('\n' as u8);
-                    self.source.cursor -= 1;
+                    if self.source.skip_until('\n' as u8) {
+                        self.source.cursor -= 1;
+                    }
                     Ok(None)
                 } else {
                     Ok(Some(Token { 
@@ -227,10 +228,6 @@ impl<'a> Scanner<'a> {
             while is_digit(self.source.peek().unwrap_or(0) as char) { self.source.read(); }
 
             if self.source.matches('.' as u8) {
-                if !is_digit(self.source.peek().unwrap_or(0) as char) {
-                    return Err(ScannerError::UnexpectedToken { token: self.source.read().unwrap_or(0) as char, line: self.line, column: self.column })
-                }
-
                 is_float = true;
                 while is_digit(self.source.peek().unwrap_or(0) as char) { self.source.read(); }
             }
@@ -239,10 +236,10 @@ impl<'a> Scanner<'a> {
             let content = String::from_iter(chars);
 
             return if is_float {
-                let num = f64::from_str(&content).map_err(|e| ScannerError::InvalidInteger { line: self.line, column: self.column })?;
+                let num = f64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
                 Ok(Some(Token { kind: TokenType::Float(num), line: self.line, column: self.column }))
             } else {
-                let num = i64::from_str(&content).map_err(|e| ScannerError::InvalidInteger { line: self.line, column: self.column })?;
+                let num = i64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
                 Ok(Some(Token { kind: TokenType::Int(num), line: self.line, column: self.column }))
             }
         }
