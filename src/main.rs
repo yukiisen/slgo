@@ -1,7 +1,9 @@
 #![allow(unused)]
 mod utils;
-mod scanner;
 mod bufreader;
+mod scanner;
+mod ast;
+mod parser;
 
 use std::env;
 use std::fs;
