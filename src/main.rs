@@ -8,7 +8,8 @@ mod parser;
 use std::env;
 use std::fs;
 
-use crate::scanner::Scanner;
+use scanner::Scanner;
+use parser::Parser;
 
 fn main() -> utils::Result<()> {
     let args: Vec<String> = env::args().collect();
@@ -20,13 +21,9 @@ fn main() -> utils::Result<()> {
     let filename = &args[1];
     let content = fs::read_to_string(filename)?;
     
-    let mut scanner = Scanner::new(&content);
+    let tokens = Scanner::new(&content).scan()?;
+    let ast = Parser::new(&tokens).parse()?;
 
-    let tokens = scanner.scan()?;
-
-    for token in tokens {
-        println!("{token:?}");
-    }
 
     Ok(())
 }
