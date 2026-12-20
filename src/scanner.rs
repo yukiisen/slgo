@@ -29,12 +29,12 @@ static KEYWORDS: LazyLock<HashMap<&str, TokenType>> = std::sync::LazyLock::new(|
     ("not"      , TokenType::Not),
     ("div"      , TokenType::IntDiv),
     ("mod"      , TokenType::Mod),
-    ("True"     , TokenType::Bool(true)),
-    ("False"    , TokenType::Bool(false)),
+    ("True"     , TokenType::Bool),
+    ("False"    , TokenType::Bool),
 ]));
 
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum TokenType {
     // one character
     Comma, Colon, 
@@ -46,7 +46,7 @@ pub enum TokenType {
     Assign, GreaterEql, LessEql, NotEql,
 
     // literals
-    Identifier(String), String(String), Float(f64), Int(i64), Bool(bool),
+    Identifier, String, Float, Int, Bool,
 
     // types 
     Real, Integer, Boolean,
@@ -59,6 +59,15 @@ pub enum TokenType {
     Or, And, Not, IntDiv, Mod,
 
     Eof,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Literal {
+    Identifier(String), 
+    String(String), 
+    Float(f64), 
+    Int(i64), 
+    Bool(bool),
 }
 
 impl TokenType {
@@ -80,6 +89,7 @@ impl TokenType {
 #[derive(Debug, PartialEq)]
 pub struct Token {
     pub kind: TokenType,
+    pub value: Option<Literal>,
     pub line: usize,
     pub column: usize
 }
@@ -130,7 +140,7 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        tokens.push(Token { kind: TokenType::Eof, line: self.line, column: self.column });
+        tokens.push(Token { kind: TokenType::Eof, value: None, line: self.line, column: self.column });
         Ok(tokens)
     }
 
@@ -146,6 +156,7 @@ impl<'a> Scanner<'a> {
             ',' | '=' | '+' | '-' | '*' | '(' | ')' => {
                 return Ok(Some(Token { 
                     kind: TokenType::single(c as char).expect("match arm should only include safe single character tokens"), 
+                    value: None,
                     line: self.line, column: self.column 
                 }))
             },
@@ -167,6 +178,7 @@ impl<'a> Scanner<'a> {
                 } else {
                     Ok(Some(Token { 
                         kind: TokenType::single(c as char).expect("match arm should only include safe single character tokens"), 
+                        value: None,
                         line: self.line, column: self.column 
                     }))
                 };
@@ -174,27 +186,27 @@ impl<'a> Scanner<'a> {
 
             ':' => {
                 return if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::Assign, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::Assign, value: None, line: self.line, column: self.column }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Colon, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::Colon, value: None, line: self.line, column: self.column }))
                 }
             }
 
             '<' => {
                 return if self.source.matches('>' as u8) {
-                    Ok(Some(Token { kind: TokenType::NotEql, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::NotEql, value: None, line: self.line, column: self.column }))
                 } else if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::LessEql, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::LessEql, value: None, line: self.line, column: self.column }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Less, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::Less, value: None, line: self.line, column: self.column }))
                 }
             }
 
             '>' => {
                 return if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::GreaterEql, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::GreaterEql, value: None, line: self.line, column: self.column }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Greater, line: self.line, column: self.column }))
+                    Ok(Some(Token { kind: TokenType::Greater, value: None, line: self.line, column: self.column }))
                 }
             }
 
@@ -210,7 +222,8 @@ impl<'a> Scanner<'a> {
                 let content = String::from_iter(chars.skip(1).take(end));
                 
                 return Ok(Some(Token { 
-                    kind: TokenType::String(content), 
+                    kind: TokenType::String,
+                    value: Some(Literal::String(content)),
                     line: self.line, 
                     column: self.column 
                 }))
@@ -237,10 +250,10 @@ impl<'a> Scanner<'a> {
 
             return if is_float {
                 let num = f64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
-                Ok(Some(Token { kind: TokenType::Float(num), line: self.line, column: self.column }))
+                Ok(Some(Token { kind: TokenType::Float, value: Some(Literal::Float(num)), line: self.line, column: self.column }))
             } else {
                 let num = i64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
-                Ok(Some(Token { kind: TokenType::Int(num), line: self.line, column: self.column }))
+                Ok(Some(Token { kind: TokenType::Int, value: Some(Literal::Int(num)), line: self.line, column: self.column }))
             }
         }
     
@@ -250,11 +263,19 @@ impl<'a> Scanner<'a> {
             let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
             let content = String::from_iter(chars);
 
-            return if let Some(keyword) = KEYWORDS.get(&content.as_str()) {
-                // clone doesn't allocate in this case
-                Ok(Some(Token { kind: keyword.clone(), line: self.line, column: self.column })) 
+            return if let Some(&keyword) = KEYWORDS.get(&content.as_str()) {
+                let mut value = None;
+                if keyword == TokenType::Bool {
+                    value = if content == "True" {
+                        Some(Literal::Bool(true))
+                    } else {
+                        Some(Literal::Bool(false))
+                    }
+                }
+
+                Ok(Some(Token { kind: keyword, value, line: self.line, column: self.column }))
             } else {
-                Ok(Some(Token { kind: TokenType::Identifier(content), line: self.line, column: self.column })) 
+                Ok(Some(Token { kind: TokenType::Identifier, value: Some(Literal::Identifier(content)), line: self.line, column: self.column })) 
             }
         }
 
@@ -288,6 +309,13 @@ mod tests {
         scan(source).into_iter().map(|token| token.kind).collect()
     }
 
+    fn parts(source: &str) -> Vec<(TokenType, Option<Literal>)> {
+        scan(source)
+            .into_iter()
+            .map(|token| (token.kind, token.value))
+            .collect()
+    }
+
     fn scan_error(source: &str) -> ScannerError {
         match Scanner::new(source).scan() {
             Ok(tokens) => panic!("expected {source:?} to fail, got {tokens:?}"),
@@ -295,8 +323,28 @@ mod tests {
         }
     }
 
-    fn token(kind: TokenType, line: usize, column: usize) -> Token {
-        Token { kind, line, column }
+    fn token(kind: TokenType, value: Option<Literal>, line: usize, column: usize) -> Token {
+        Token { kind, value, line, column }
+    }
+
+    fn identifier(name: &str) -> Option<Literal> {
+        Some(Literal::Identifier(name.to_string()))
+    }
+
+    fn string(content: &str) -> Option<Literal> {
+        Some(Literal::String(content.to_string()))
+    }
+
+    fn int(value: i64) -> Option<Literal> {
+        Some(Literal::Int(value))
+    }
+
+    fn float(value: f64) -> Option<Literal> {
+        Some(Literal::Float(value))
+    }
+
+    fn boolean(value: bool) -> Option<Literal> {
+        Some(Literal::Bool(value))
     }
 
     #[test]
@@ -353,12 +401,12 @@ mod tests {
     #[test]
     fn tokens_do_not_require_whitespace() {
         assert_eq!(
-            kinds("x:=1"),
+            parts("x:=1"),
             vec![
-                TokenType::Identifier("x".to_string()),
-                TokenType::Assign,
-                TokenType::Int(1),
-                TokenType::Eof,
+                (TokenType::Identifier, identifier("x")),
+                (TokenType::Assign, None),
+                (TokenType::Int, int(1)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -366,38 +414,38 @@ mod tests {
     #[test]
     fn keywords_are_recognized() {
         assert_eq!(
-            kinds(
+            parts(
                 "Algorithm Real Integer Boolean Variables Constants Begin End \
                  Write Read If Then ElseIf Else EndIf While Do EndWhile \
                  or and not div mod True False"
             ),
             vec![
-                TokenType::Algorithm,
-                TokenType::Real,
-                TokenType::Integer,
-                TokenType::Boolean,
-                TokenType::Variables,
-                TokenType::Constants,
-                TokenType::Begin,
-                TokenType::End,
-                TokenType::Write,
-                TokenType::Read,
-                TokenType::If,
-                TokenType::Then,
-                TokenType::ElseIf,
-                TokenType::Else,
-                TokenType::EndIf,
-                TokenType::While,
-                TokenType::Do,
-                TokenType::EndWhile,
-                TokenType::Or,
-                TokenType::And,
-                TokenType::Not,
-                TokenType::IntDiv,
-                TokenType::Mod,
-                TokenType::Bool(true),
-                TokenType::Bool(false),
-                TokenType::Eof,
+                (TokenType::Algorithm, None),
+                (TokenType::Real, None),
+                (TokenType::Integer, None),
+                (TokenType::Boolean, None),
+                (TokenType::Variables, None),
+                (TokenType::Constants, None),
+                (TokenType::Begin, None),
+                (TokenType::End, None),
+                (TokenType::Write, None),
+                (TokenType::Read, None),
+                (TokenType::If, None),
+                (TokenType::Then, None),
+                (TokenType::ElseIf, None),
+                (TokenType::Else, None),
+                (TokenType::EndIf, None),
+                (TokenType::While, None),
+                (TokenType::Do, None),
+                (TokenType::EndWhile, None),
+                (TokenType::Or, None),
+                (TokenType::And, None),
+                (TokenType::Not, None),
+                (TokenType::IntDiv, None),
+                (TokenType::Mod, None),
+                (TokenType::Bool, boolean(true)),
+                (TokenType::Bool, boolean(false)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -405,14 +453,14 @@ mod tests {
     #[test]
     fn keywords_are_case_sensitive() {
         assert_eq!(
-            kinds("algorithm integer Integer true True"),
+            parts("algorithm integer Integer true True"),
             vec![
-                TokenType::Identifier("algorithm".to_string()),
-                TokenType::Identifier("integer".to_string()),
-                TokenType::Integer,
-                TokenType::Identifier("true".to_string()),
-                TokenType::Bool(true),
-                TokenType::Eof,
+                (TokenType::Identifier, identifier("algorithm")),
+                (TokenType::Identifier, identifier("integer")),
+                (TokenType::Integer, None),
+                (TokenType::Identifier, identifier("true")),
+                (TokenType::Bool, boolean(true)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -420,13 +468,13 @@ mod tests {
     #[test]
     fn identifiers_allow_letters_digits_and_underscores() {
         assert_eq!(
-            kinds("foo _bar a1 _"),
+            parts("foo _bar a1 _"),
             vec![
-                TokenType::Identifier("foo".to_string()),
-                TokenType::Identifier("_bar".to_string()),
-                TokenType::Identifier("a1".to_string()),
-                TokenType::Identifier("_".to_string()),
-                TokenType::Eof,
+                (TokenType::Identifier, identifier("foo")),
+                (TokenType::Identifier, identifier("_bar")),
+                (TokenType::Identifier, identifier("a1")),
+                (TokenType::Identifier, identifier("_")),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -434,13 +482,13 @@ mod tests {
     #[test]
     fn integers_are_parsed() {
         assert_eq!(
-            kinds("0 42 007 9223372036854775807"),
+            parts("0 42 007 9223372036854775807"),
             vec![
-                TokenType::Int(0),
-                TokenType::Int(42),
-                TokenType::Int(7),
-                TokenType::Int(i64::MAX),
-                TokenType::Eof,
+                (TokenType::Int, int(0)),
+                (TokenType::Int, int(42)),
+                (TokenType::Int, int(7)),
+                (TokenType::Int, int(i64::MAX)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -448,12 +496,12 @@ mod tests {
     #[test]
     fn floats_are_parsed() {
         assert_eq!(
-            kinds("3.14 0.5 10.0"),
+            parts("3.14 0.5 10.0"),
             vec![
-                TokenType::Float(3.14),
-                TokenType::Float(0.5),
-                TokenType::Float(10.0),
-                TokenType::Eof,
+                (TokenType::Float, float(3.14)),
+                (TokenType::Float, float(0.5)),
+                (TokenType::Float, float(10.0)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -500,10 +548,10 @@ mod tests {
         assert_eq!(
             tokens[..4],
             [
-                token(TokenType::String("hello".to_string()), 1, 1),
-                token(TokenType::String(String::new()), 1, 9),
-                token(TokenType::String("a b".to_string()), 1, 12),
-                token(TokenType::String("// x".to_string()), 1, 18),
+                token(TokenType::String, string("hello"), 1, 1),
+                token(TokenType::String, string(""), 1, 9),
+                token(TokenType::String, string("a b"), 1, 12),
+                token(TokenType::String, string("// x"), 1, 18),
             ]
         );
         assert_eq!(tokens.last().unwrap().kind, TokenType::Eof);
@@ -512,12 +560,12 @@ mod tests {
     #[test]
     fn comments_do_not_emit_tokens() {
         assert_eq!(
-            kinds("x := 1 // trailing comment"),
+            parts("x := 1 // trailing comment"),
             vec![
-                TokenType::Identifier("x".to_string()),
-                TokenType::Assign,
-                TokenType::Int(1),
-                TokenType::Eof,
+                (TokenType::Identifier, identifier("x")),
+                (TokenType::Assign, None),
+                (TokenType::Int, int(1)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -539,9 +587,9 @@ mod tests {
         assert_eq!(
             tokens[..3],
             [
-                token(TokenType::Identifier("x".to_string()), 3, 1),
-                token(TokenType::Assign, 3, 3),
-                token(TokenType::Int(1), 3, 6),
+                token(TokenType::Identifier, identifier("x"), 3, 1),
+                token(TokenType::Assign, None, 3, 3),
+                token(TokenType::Int, int(1), 3, 6),
             ]
         );
         assert_eq!(tokens.last().unwrap().kind, TokenType::Eof);
@@ -551,18 +599,18 @@ mod tests {
     fn comment_handles_windows_line_endings() {
         let tokens = scan("// comment\r\nx");
 
-        assert_eq!(tokens[0], token(TokenType::Identifier("x".to_string()), 2, 1));
+        assert_eq!(tokens[0], token(TokenType::Identifier, identifier("x"), 2, 1));
     }
 
     #[test]
     fn division_is_not_mistaken_for_a_comment() {
         assert_eq!(
-            kinds("6 / 2 // 4 / 3"),
+            parts("6 / 2 // 4 / 3"),
             vec![
-                TokenType::Int(6),
-                TokenType::Div,
-                TokenType::Int(2),
-                TokenType::Eof,
+                (TokenType::Int, int(6)),
+                (TokenType::Div, None),
+                (TokenType::Int, int(2)),
+                (TokenType::Eof, None),
             ]
         );
     }
@@ -574,9 +622,9 @@ mod tests {
         assert_eq!(
             tokens[..3],
             [
-                token(TokenType::Identifier("a".to_string()), 1, 1),
-                token(TokenType::Identifier("bb".to_string()), 2, 1),
-                token(TokenType::Identifier("c".to_string()), 3, 3),
+                token(TokenType::Identifier, identifier("a"), 1, 1),
+                token(TokenType::Identifier, identifier("bb"), 2, 1),
+                token(TokenType::Identifier, identifier("c"), 3, 3),
             ]
         );
         assert_eq!(tokens.last().unwrap().kind, TokenType::Eof);
@@ -586,7 +634,7 @@ mod tests {
     fn tabs_advance_the_column() {
         let tokens = scan("\tx");
 
-        assert_eq!(tokens[0], token(TokenType::Identifier("x".to_string()), 1, 2));
+        assert_eq!(tokens[0], token(TokenType::Identifier, identifier("x"), 1, 2));
     }
 
     #[test]
@@ -612,30 +660,30 @@ End
 ";
 
         assert_eq!(
-            kinds(source),
+            parts(source),
             vec![
-                TokenType::Algorithm,
-                TokenType::Identifier("Demo".to_string()),
-                TokenType::Variables,
-                TokenType::Identifier("x".to_string()),
-                TokenType::Colon,
-                TokenType::Integer,
-                TokenType::Begin,
-                TokenType::Identifier("x".to_string()),
-                TokenType::Assign,
-                TokenType::Int(10),
-                TokenType::If,
-                TokenType::Identifier("x".to_string()),
-                TokenType::Greater,
-                TokenType::Int(0),
-                TokenType::Then,
-                TokenType::Write,
-                TokenType::LeftParen,
-                TokenType::String("positive".to_string()),
-                TokenType::RightParen,
-                TokenType::EndIf,
-                TokenType::End,
-                TokenType::Eof,
+                (TokenType::Algorithm, None),
+                (TokenType::Identifier, identifier("Demo")),
+                (TokenType::Variables, None),
+                (TokenType::Identifier, identifier("x")),
+                (TokenType::Colon, None),
+                (TokenType::Integer, None),
+                (TokenType::Begin, None),
+                (TokenType::Identifier, identifier("x")),
+                (TokenType::Assign, None),
+                (TokenType::Int, int(10)),
+                (TokenType::If, None),
+                (TokenType::Identifier, identifier("x")),
+                (TokenType::Greater, None),
+                (TokenType::Int, int(0)),
+                (TokenType::Then, None),
+                (TokenType::Write, None),
+                (TokenType::LeftParen, None),
+                (TokenType::String, string("positive")),
+                (TokenType::RightParen, None),
+                (TokenType::EndIf, None),
+                (TokenType::End, None),
+                (TokenType::Eof, None),
             ]
         );
     }
