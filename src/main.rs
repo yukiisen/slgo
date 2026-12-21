@@ -24,6 +24,5 @@ fn main() -> utils::Result<()> {
     let tokens = Scanner::new(&content).scan()?;
     let ast = Parser::new(&tokens).parse()?;
 
-
     Ok(())
 }
