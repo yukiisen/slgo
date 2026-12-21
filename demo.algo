@@ -4,6 +4,7 @@ Constants
     LIMIT := 100
     STEP := 10
     PI := 3.14159
+    NAME := "yukiise"
 
 Variables
     a, b, result : Integer

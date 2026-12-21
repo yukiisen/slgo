@@ -2,13 +2,15 @@ use std::collections::HashMap;
 
 use crate::scanner::Token;
 
-pub struct Program<'a> {
-    pub name: &'a str,
+#[derive(Debug)]
+pub struct Program {
+    pub name: String,
     pub constants: HashMap<String, Value>,
     pub variables: HashMap<String, Value>,
     pub instructions: Vec<Instruction>,
 }
 
+#[derive(Debug)]
 pub enum Value {
     String(String), 
     Float(f64), 
@@ -16,11 +18,13 @@ pub enum Value {
     Bool(bool),
 }
 
+#[derive(Debug)]
 pub enum Reference {
     Static(Value),
     Dynamic(String),
 }
 
+#[derive(Debug)]
 pub enum Expr {
     Binary {
         lhs: Box<Expr>,
@@ -35,11 +39,13 @@ pub enum Expr {
     }
 }
 
+#[derive(Debug)]
 pub struct Case {
     pub cond: Expr,
     pub instructions: Vec<Instruction>,
 }
 
+#[derive(Debug)]
 pub enum Instruction {
     Write(Vec<Expr>),
     Read(Vec<String>),
