@@ -41,45 +41,22 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse(&mut self) -> Result<Program> {
-        let mut program = Program {
+        let program = Program {
             name: self.title()?,
             constants: self.constants()?,
             variables: self.variables()?,
-            instructions: Vec::new(),
+            instructions: self.instructions()?,
         };
 
         Ok(program)
     }
 
-    // subsections
-    fn constant(&mut self) -> Result<Option<(String, Value)>> {
-        let Ok(ident) = self.identifier() else { return Ok(None) };
-        self.match_token(TokenType::Assign)?;
-        let Some(literal) = &self.literal()?.value else {
-            unreachable!("self.literal() guarantees that value will be present")
-        };
-
-        Ok(Some((ident, literal.into())))
-    }
-
-    fn variable(&mut self) -> Result<Option<(Vec<String>, TokenType)>> {
-        let mut idents = Vec::new();
-
-        let Ok(id) = self.identifier() else { return Ok(None); };
-        idents.push(id);
-
-        loop {
-            if self.match_token(TokenType::Comma).is_err() { break; }
-            idents.push(self.identifier()?);
-        }
-
-        self.match_token(TokenType::Colon)?;
-        let token = self.vtype()?;
-
-        Ok(Some((idents, token.kind)))
-    }
-
     // sections
+    fn title(&mut self) -> Result<String> {
+        self.match_token(TokenType::Algorithm)?;
+        self.identifier()
+    }
+
     fn constants(&mut self) -> Result<HashMap<String, Value>> {
         let mut out = HashMap::new();
 
@@ -111,9 +88,146 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
-    fn title(&mut self) -> Result<String> {
-        self.match_token(TokenType::Algorithm)?;
-        self.identifier()
+    fn instructions(&mut self) -> Result<Vec<Instruction>> {
+        let mut out = Vec::new();
+
+        self.match_token(TokenType::Begin)?;
+
+        while self.match_token(TokenType::End).is_err() {
+            out.push(self.instruction()?);
+        }
+
+        Ok(out)
+    }
+
+    // subsections
+    fn constant(&mut self) -> Result<Option<(String, Value)>> {
+        let Ok(ident) = self.identifier() else { return Ok(None) };
+        self.match_token(TokenType::Assign)?;
+        let Some(literal) = &self.literal()?.value else {
+            unreachable!("self.literal() guarantees that value will be present")
+        };
+
+        Ok(Some((ident, literal.into())))
+    }
+
+    fn variable(&mut self) -> Result<Option<(Vec<String>, TokenType)>> {
+        let mut idents = Vec::new();
+
+        let Ok(id) = self.identifier() else { return Ok(None); };
+        idents.push(id);
+
+        loop {
+            if self.match_token(TokenType::Comma).is_err() { break; }
+            idents.push(self.identifier()?);
+        }
+
+        self.match_token(TokenType::Colon)?;
+        let token = self.vtype()?;
+
+        Ok(Some((idents, token.kind)))
+    }
+
+    fn instruction(&mut self) -> Result<Instruction> {
+        let inst = self.peek_token()?;
+
+        let instruction = match inst.kind {
+            TokenType::Identifier => self.assignment()?,
+            TokenType::If => self.condition()?,
+            TokenType::While => self.while_loop()?,
+            TokenType::Read => self.read()?,
+            TokenType::Write => self.write()?,
+            _ => return Err(ParserError::ExpectedInstruction { line: inst.line, column: inst.column })
+        };
+
+        Ok(instruction)
+    }
+
+    fn assignment(&mut self) -> Result<Instruction> {
+        let ident = self.identifier()?;
+        self.match_token(TokenType::Assign)?;
+        let expr = self.expr()?;
+
+        Ok(Instruction::Assign { lhs: ident, rhs: expr })
+    }
+
+    fn condition(&mut self) -> Result<Instruction> {
+        let mut cases = Vec::new();
+        
+        while matches!(self.peek_token()?.kind, TokenType::If | TokenType::ElseIf) {
+            self.tokens.read(); // consume if/elseif
+            let cond = self.expr()?;
+            self.match_token(TokenType::Then)?;
+
+            let mut instructions = Vec::new();
+            while !matches!(self.peek_token()?.kind, TokenType::ElseIf | TokenType::Else | TokenType::EndIf) {
+                instructions.push(self.instruction()?);
+            }
+
+            cases.push(Case { cond, instructions });
+        }
+
+        if self.peek_token()?.kind == TokenType::Else {
+            self.tokens.read(); // consume else
+
+            let cond = Expr::Literal(Reference::Static(Value::Bool(true)));
+
+            let mut instructions = Vec::new();
+            while self.peek_token()?.kind != TokenType::EndIf {
+                instructions.push(self.instruction()?);
+            }
+
+            cases.push(Case { cond, instructions });
+        }
+
+        self.match_token(TokenType::EndIf)?;
+
+        Ok(Instruction::Condition(cases))
+    }
+
+    fn while_loop(&mut self) -> Result<Instruction> {
+        self.match_token(TokenType::While)?;
+        let cond = self.expr()?;
+        self.match_token(TokenType::Do)?;
+
+        let mut instructions = Vec::new();
+        while self.peek_token()?.kind != TokenType::EndWhile {
+            instructions.push(self.instruction()?);
+        }
+
+        self.match_token(TokenType::EndWhile)?;
+
+        Ok(Instruction::While { cond, instructions })
+    }
+
+    fn read(&mut self) -> Result<Instruction> {
+        self.match_token(TokenType::Read)?;
+        self.match_token(TokenType::LeftParen)?;
+
+        let args = self.var_list()?;
+
+        self.match_token(TokenType::RightParen)?;
+
+        Ok(Instruction::Read(args))
+    }
+
+    fn write(&mut self) -> Result<Instruction> {
+        self.match_token(TokenType::Write)?;
+        self.match_token(TokenType::LeftParen)?;
+
+        let mut args = Vec::new();
+
+        let id = self.expr()?;
+        args.push(id);
+
+        loop {
+            if self.match_token(TokenType::Comma).is_err() { break; }
+            args.push(self.expr()?);
+        }
+
+        self.match_token(TokenType::RightParen)?;
+
+        Ok(Instruction::Write(args))
     }
 
     // token handlers
@@ -121,6 +235,21 @@ impl<'a> Parser<'a> {
         let ident = self.match_token(TokenType::Identifier)?;
         let Some(Literal::Identifier(ident)) = &ident.value else { unreachable!("Identifier token must have an identifier value"); };
         Ok(ident.clone())
+    }
+
+
+    fn var_list(&mut self) -> Result<Vec<String>> {
+        let mut idents = Vec::new();
+
+        let id = self.identifier()?;
+        idents.push(id);
+
+        loop {
+            if self.match_token(TokenType::Comma).is_err() { break; }
+            idents.push(self.identifier()?);
+        }
+
+        Ok(idents)
     }
 
     fn literal(&mut self) -> Result<&Token> {
@@ -133,7 +262,6 @@ impl<'a> Parser<'a> {
             _ => Err(ParserError::ExpectedLiteral { line: next.line, column: next.column }),
         }
     }
-
 
     fn primary(&mut self) -> Result<Expr> {
         let token = self.peek_token()?;
@@ -278,6 +406,11 @@ pub enum ParserError {
     },
     #[error("Expected expression ({line}:{column})")]
     ExpectedExpr {
+        line: usize,
+        column: usize,
+    },
+    #[error("Expected instruction ({line}:{column})")]
+    ExpectedInstruction {
         line: usize,
         column: usize,
     },
