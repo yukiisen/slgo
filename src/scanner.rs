@@ -58,6 +58,8 @@ pub enum TokenType {
     While, Do, EndWhile,
     Or, And, Not, IntDiv, Mod,
 
+    Instuction,
+
     Eof,
 }
 
