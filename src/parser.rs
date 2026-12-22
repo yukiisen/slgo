@@ -6,67 +6,27 @@ use crate::{ast::*, scanner::Token};
 use crate::bufreader::BufferReader;
 use thiserror::Error;
 
-#[derive(Error, Debug)]
-pub enum ParserError {
-    #[error("Expected {expected:?}, found {found:?} ({line}:{column})")]
-    ExpectedToken {
-        expected: TokenType,
-        found: TokenType,
-        line: usize,
-        column: usize,
-    },
-    #[error("Unexpected end of file, expected {expected:?} ({line}:{column})")]
-    UnexpectedEof {
-        expected: TokenType,
-        line: usize,
-        column: usize,
-    },
-    #[error("Expected identifier ({line}:{column})")]
-    ExpectedIdentifier {
-        line: usize,
-        column: usize,
-    },
-    #[error("Expected literal ({line}:{column})")]
-    ExpectedLiteral {
-        line: usize,
-        column: usize,
-    },
-    #[error("Expected type ({line}:{column})")]
-    ExpectedType {
-        line: usize,
-        column: usize,
-    },
-    #[error("Duplicate constant '{name}' ({line}:{column})")]
-    DuplicateConstant {
-        name: String,
-        line: usize,
-        column: usize,
-    },
-    #[error("Duplicate variable '{name}' ({line}:{column})")]
-    DuplicateVariable {
-        name: String,
-        line: usize,
-        column: usize,
-    },
-    #[error("Cannot assign to constant '{name}' ({line}:{column})")]
-    ConstantReassignment {
-        name: String,
-        line: usize,
-        column: usize,
-    },
-    #[error("Undefined identifier '{name}' ({line}:{column})")]
-    UndefinedIdentifier {
-        name: String,
-        line: usize,
-        column: usize,
-    },
-    #[error("Type mismatch: expected {expected}, found {found} ({line}:{column})")]
-    TypeMismatch {
-        expected: String,
-        found: String,
-        line: usize,
-        column: usize,
-    },
+macro_rules! binary_expr {
+    ($name:ident, $next:ident, $($op:pat_param)|+) => {
+        fn $name(&mut self) -> Result<Expr> {
+            let mut lhs = self.$next()?;
+
+            while matches!(self.peek_token()?.kind, $($op)|+) {
+                let op = self.peek_token()?.kind;
+                self.tokens.read();
+
+                let rhs = self.$next()?;
+
+                lhs = Expr::Binary {
+                    lhs: Box::new(lhs),
+                    op,
+                    rhs: Box::new(rhs),
+                };
+            }
+
+            Ok(lhs)
+        }
+    };
 }
 
 type Result<T> = std::result::Result<T, ParserError>;
@@ -175,6 +135,72 @@ impl<'a> Parser<'a> {
     }
 
 
+    fn primary(&mut self) -> Result<Expr> {
+        let token = self.peek_token()?;
+
+        match token.kind {
+            TokenType::String | TokenType::Float | TokenType::Int | TokenType::Boolean => {
+                let Some(value) = &token.value else { unreachable!("Literal tokens should always have a value") };
+                let value: Value = value.into();
+                self.tokens.read(); // consume the literal
+                
+                Ok(Expr::Literal(Reference::Static(value)))
+            }
+            TokenType::Identifier => {
+                let ident = self.identifier()?;
+                Ok(Expr::Literal(Reference::Dynamic(ident)))
+            }
+            TokenType::LeftParen => {
+                self.tokens.read();
+                let expr = self.expr()?;
+                self.match_token(TokenType::RightParen)?;
+                Ok(Expr::Grouping(Box::new(expr)))
+            }
+            _ => Err(ParserError::ExpectedExpr { line: token.line, column: token.column })
+        }
+    }
+
+    fn neg(&mut self) -> Result<Expr> {
+        let token = self.peek_token()?;
+
+        if token.kind == TokenType::Sub {
+            self.tokens.read();
+            Ok(Expr::Unary { op: UnaryOp::Neg, rhs: Box::new(self.neg()?) })
+        } else {
+            self.primary()
+        }
+    }
+
+    fn not(&mut self) -> Result<Expr> {
+        let token = self.peek_token()?;
+
+        if token.kind == TokenType::Not {
+            self.tokens.read();
+            Ok(Expr::Unary { op: UnaryOp::Not, rhs: Box::new(self.not()?) })
+        } else {
+            self.equality()
+        }
+    }
+
+    binary_expr!(factor, neg, TokenType::Mul | TokenType::Mod | TokenType::IntDiv | TokenType::Div);
+    binary_expr!(term, factor, TokenType::Add | TokenType::Sub);
+
+    binary_expr!(comparison, term,
+        TokenType::Greater | TokenType::Less |
+        TokenType::GreaterEql | TokenType::LessEql
+    );
+
+    binary_expr!(equality, comparison,
+        TokenType::Eql | TokenType::NotEql
+    );
+
+    binary_expr!(and, not, TokenType::And);
+    binary_expr!(or, and, TokenType::Or);
+
+    fn expr(&mut self) -> Result<Expr> {
+        self.or()
+    }
+
     fn vtype(&mut self) -> Result<&Token> {
         let Some(next) = self.tokens.read() else {
             unreachable!("EOF token should always exist");
@@ -206,4 +232,84 @@ impl<'a> Parser<'a> {
             Err(ParserError::ExpectedToken { expected: t, found: next.kind, line: next.line, column: next.column })
         }
     }
+
+    fn peek_token(&self) -> Result<&Token> {
+        let Some(next) = self.tokens.peek() else {
+            unreachable!("EOF token should always exist");
+        };
+
+        if next.kind == TokenType::Eof {
+            Err(ParserError::UnexpectedEof { expected: TokenType::Instuction, line: next.line, column: next.column })
+        } else {
+            Ok(next)
+        }
+    }
+}
+
+#[derive(Error, Debug)]
+pub enum ParserError {
+    #[error("Expected {expected:?}, found {found:?} ({line}:{column})")]
+    ExpectedToken {
+        expected: TokenType,
+        found: TokenType,
+        line: usize,
+        column: usize,
+    },
+    #[error("Unexpected end of file, expected {expected:?} ({line}:{column})")]
+    UnexpectedEof {
+        expected: TokenType,
+        line: usize,
+        column: usize,
+    },
+    #[error("Expected identifier ({line}:{column})")]
+    ExpectedIdentifier {
+        line: usize,
+        column: usize,
+    },
+    #[error("Expected literal ({line}:{column})")]
+    ExpectedLiteral {
+        line: usize,
+        column: usize,
+    },
+    #[error("Expected type ({line}:{column})")]
+    ExpectedType {
+        line: usize,
+        column: usize,
+    },
+    #[error("Expected expression ({line}:{column})")]
+    ExpectedExpr {
+        line: usize,
+        column: usize,
+    },
+    #[error("Duplicate constant '{name}' ({line}:{column})")]
+    DuplicateConstant {
+        name: String,
+        line: usize,
+        column: usize,
+    },
+    #[error("Duplicate variable '{name}' ({line}:{column})")]
+    DuplicateVariable {
+        name: String,
+        line: usize,
+        column: usize,
+    },
+    #[error("Cannot assign to constant '{name}' ({line}:{column})")]
+    ConstantReassignment {
+        name: String,
+        line: usize,
+        column: usize,
+    },
+    #[error("Undefined identifier '{name}' ({line}:{column})")]
+    UndefinedIdentifier {
+        name: String,
+        line: usize,
+        column: usize,
+    },
+    #[error("Type mismatch: expected {expected}, found {found} ({line}:{column})")]
+    TypeMismatch {
+        expected: String,
+        found: String,
+        line: usize,
+        column: usize,
+    },
 }
