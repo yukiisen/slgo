@@ -95,17 +95,11 @@ impl<'a> Parser<'a> {
     fn constant(&mut self) -> Result<Option<(String, Value)>> {
         let Ok(ident) = self.identifier() else { return Ok(None) };
         self.match_token(TokenType::Assign)?;
-        let literal = self.literal()?;
-
-        let value = match &literal.value {
-            Some(Literal::String(val)) => Value::String(val.clone()),
-            Some(Literal::Float(val)) => Value::Float(*val),
-            Some(Literal::Int(val)) => Value::Int(*val),
-            Some(Literal::Bool(val)) => Value::Bool(*val),
-            _ => unreachable!("self.literal() guarantees that value will be present"),
+        let Some(literal) = &self.literal()?.value else {
+            unreachable!("self.literal() guarantees that value will be present")
         };
 
-        Ok(Some((ident, value)))
+        Ok(Some((ident, literal.into())))
     }
 
     fn variable(&mut self) -> Result<Option<(Vec<String>, TokenType)>> {
