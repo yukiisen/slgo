@@ -47,8 +47,8 @@ Not           -> "not" Not | Equality
 Equality      -> Comparison (("=" | "<>") Comparison)*
 Comparison    -> Term ((">" | "<" | "<=" | ">=") Term)*
 Term          -> Factor (("+" | "-") Factor)*
-Factor        -> Unary (("*" | "/" | "mod" | "div") Unary)*
-Unary         -> "-" Unary
+Factor        -> Neg (("*" | "/" | "mod" | "div") Neg)*
+Neg           -> "-" Neg
                | Primary
 
 Primary       -> Literal
