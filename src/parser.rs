@@ -57,6 +57,8 @@ impl<'a> Parser<'a> {
             instructions: self.instructions()?,
         };
 
+        self.match_token(TokenType::Eof)?;
+
         analyze_program(&program)?;
 
         Ok(program)
@@ -314,7 +316,7 @@ impl<'a> Parser<'a> {
         let column = token.column;
 
         match token.kind {
-            TokenType::String | TokenType::Float | TokenType::Int | TokenType::Boolean => {
+            TokenType::String | TokenType::Float | TokenType::Int | TokenType::Bool => {
                 let Some(value) = &token.value else { unreachable!("Literal tokens should always have a value") };
                 let value: Value = value.into();
                 self.tokens.read(); // consume the literal
