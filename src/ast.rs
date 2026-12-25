@@ -3,11 +3,18 @@ use std::collections::HashMap;
 use crate::scanner::{Literal, Token, TokenType};
 
 #[derive(Debug)]
+pub struct Spanned<T> {
+    pub value: T,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug)]
 pub struct Program {
     pub name: String,
     pub constants: HashMap<String, Value>,
     pub variables: HashMap<String, Value>,
-    pub instructions: Vec<Instruction>,
+    pub instructions: Vec<Spanned<Instruction>>,
 }
 
 #[derive(Debug)]
@@ -44,35 +51,35 @@ pub enum UnaryOp {
 #[derive(Debug)]
 pub enum Expr {
     Binary {
-        lhs: Box<Expr>,
+        lhs: Box<Spanned<Expr>>,
         op: TokenType,
-        rhs: Box<Expr>
+        rhs: Box<Spanned<Expr>>
     },
-    Grouping(Box<Expr>),
+    Grouping(Box<Spanned<Expr>>),
     Literal(Reference),
     Unary {
         op: UnaryOp,
-        rhs: Box<Expr>
+        rhs: Box<Spanned<Expr>>
     }
 }
 
 #[derive(Debug)]
 pub struct Case {
-    pub cond: Expr,
-    pub instructions: Vec<Instruction>,
+    pub cond: Spanned<Expr>,
+    pub instructions: Vec<Spanned<Instruction>>,
 }
 
 #[derive(Debug)]
 pub enum Instruction {
-    Write(Vec<Expr>),
-    Read(Vec<String>),
+    Write(Vec<Spanned<Expr>>),
+    Read(Vec<Spanned<String>>),
     Assign {
-        lhs: String,
-        rhs: Expr,
+        lhs: Spanned<String>,
+        rhs: Spanned<Expr>,
     },
     Condition(Vec<Case>),
     While {
-        cond: Expr,
-        instructions: Vec<Instruction>,
+        cond: Spanned<Expr>,
+        instructions: Vec<Spanned<Instruction>>,
     }
 }

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
+use crate::analyzer::analyze_program;
 use crate::scanner::{Literal, TokenType};
 use crate::{ast::*, scanner::Token};
 use crate::bufreader::BufferReader;
@@ -8,8 +9,11 @@ use thiserror::Error;
 
 macro_rules! binary_expr {
     ($name:ident, $next:ident, $($op:pat_param)|+) => {
-        fn $name(&mut self) -> Result<Expr> {
+        fn $name(&mut self) -> Result<Spanned<Expr>> {
             let mut lhs = self.$next()?;
+
+            let column = lhs.column;
+            let line = lhs.line;
 
             while matches!(self.peek_token()?.kind, $($op)|+) {
                 let op = self.peek_token()?.kind;
@@ -17,10 +21,13 @@ macro_rules! binary_expr {
 
                 let rhs = self.$next()?;
 
-                lhs = Expr::Binary {
-                    lhs: Box::new(lhs),
-                    op,
-                    rhs: Box::new(rhs),
+                lhs = Spanned {
+                    value: Expr::Binary {
+                        lhs: Box::new(lhs),
+                        op,
+                        rhs: Box::new(rhs),
+                    },
+                    line, column
                 };
             }
 
@@ -33,14 +40,16 @@ type Result<T> = std::result::Result<T, ParserError>;
 
 pub struct Parser<'a> {
     tokens: BufferReader<'a, Token>,
+    used: Vec<String>,
+    end_decl: bool
 }
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: &'a [Token]) -> Self {
-        Self { tokens: BufferReader::new(tokens) }
+        Self { tokens: BufferReader::new(tokens), used: Vec::new(), end_decl: false }
     }
 
-    pub fn parse(&mut self) -> Result<Program> {
+    pub fn parse(mut self) -> Result<Program> {
         let program = Program {
             name: self.title()?,
             constants: self.constants()?,
@@ -48,13 +57,15 @@ impl<'a> Parser<'a> {
             instructions: self.instructions()?,
         };
 
+        analyze_program(&program)?;
+
         Ok(program)
     }
 
     // sections
     fn title(&mut self) -> Result<String> {
         self.match_token(TokenType::Algorithm)?;
-        self.identifier()
+        Ok(self.identifier()?.value)
     }
 
     fn constants(&mut self) -> Result<HashMap<String, Value>> {
@@ -88,10 +99,11 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
-    fn instructions(&mut self) -> Result<Vec<Instruction>> {
+    fn instructions(&mut self) -> Result<Vec<Spanned<Instruction>>> {
         let mut out = Vec::new();
 
         self.match_token(TokenType::Begin)?;
+        self.end_decl = true;
 
         while self.match_token(TokenType::End).is_err() {
             out.push(self.instruction()?);
@@ -103,23 +115,29 @@ impl<'a> Parser<'a> {
     // subsections
     fn constant(&mut self) -> Result<Option<(String, Value)>> {
         let Ok(ident) = self.identifier() else { return Ok(None) };
+        self.check_dup_decl(&ident.value)?;
+
         self.match_token(TokenType::Assign)?;
+
         let Some(literal) = &self.literal()?.value else {
             unreachable!("self.literal() guarantees that value will be present")
         };
 
-        Ok(Some((ident, literal.into())))
+        Ok(Some((ident.value, literal.into())))
     }
 
     fn variable(&mut self) -> Result<Option<(Vec<String>, TokenType)>> {
         let mut idents = Vec::new();
 
         let Ok(id) = self.identifier() else { return Ok(None); };
-        idents.push(id);
+        self.check_dup_decl(&id.value)?;
+        idents.push(id.value);
 
         loop {
             if self.match_token(TokenType::Comma).is_err() { break; }
-            idents.push(self.identifier()?);
+            let id = self.identifier()?;
+            self.check_dup_decl(&id.value)?;
+            idents.push(id.value);
         }
 
         self.match_token(TokenType::Colon)?;
@@ -128,7 +146,17 @@ impl<'a> Parser<'a> {
         Ok(Some((idents, token.kind)))
     }
 
-    fn instruction(&mut self) -> Result<Instruction> {
+    fn check_dup_decl(&mut self, ident: &String) -> Result<()> {
+        if self.used.contains(ident) {
+            let token = self.tokens.peek_back().expect("we guarantee this from the pevious call to identifier()");
+            Err(ParserError::DuplicateDeclaration { name: ident.clone(), line: token.line, column: token.column })
+        } else {
+            self.used.push(ident.clone());
+            Ok(())
+        }
+    }
+
+    fn instruction(&mut self) -> Result<Spanned<Instruction>> {
         let inst = self.peek_token()?;
 
         let instruction = match inst.kind {
@@ -143,16 +171,19 @@ impl<'a> Parser<'a> {
         Ok(instruction)
     }
 
-    fn assignment(&mut self) -> Result<Instruction> {
+    fn assignment(&mut self) -> Result<Spanned<Instruction>> {
         let ident = self.identifier()?;
         self.match_token(TokenType::Assign)?;
         let expr = self.expr()?;
 
-        Ok(Instruction::Assign { lhs: ident, rhs: expr })
+        Ok(Spanned { column: ident.column, line: ident.line, value: Instruction::Assign { lhs: ident, rhs: expr } })
     }
 
-    fn condition(&mut self) -> Result<Instruction> {
+    fn condition(&mut self) -> Result<Spanned<Instruction>> {
         let mut cases = Vec::new();
+
+        let &Token { line, column, .. } = self.tokens.peek().unwrap(); // guaranteed from the parent
+                                                                       // call
         
         while matches!(self.peek_token()?.kind, TokenType::If | TokenType::ElseIf) {
             self.tokens.read(); // consume if/elseif
@@ -168,9 +199,9 @@ impl<'a> Parser<'a> {
         }
 
         if self.peek_token()?.kind == TokenType::Else {
-            self.tokens.read(); // consume else
+            let &Token { line, column, .. } = self.tokens.read().unwrap(); // consume else
 
-            let cond = Expr::Literal(Reference::Static(Value::Bool(true)));
+            let cond = Spanned { value: Expr::Literal(Reference::Static(Value::Bool(true))), column, line };
 
             let mut instructions = Vec::new();
             while self.peek_token()?.kind != TokenType::EndIf {
@@ -182,11 +213,11 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::EndIf)?;
 
-        Ok(Instruction::Condition(cases))
+        Ok(Spanned { value: Instruction::Condition(cases), line, column })
     }
 
-    fn while_loop(&mut self) -> Result<Instruction> {
-        self.match_token(TokenType::While)?;
+    fn while_loop(&mut self) -> Result<Spanned<Instruction>> {
+        let &Token { line, column, .. } = self.match_token(TokenType::While)?;
         let cond = self.expr()?;
         self.match_token(TokenType::Do)?;
 
@@ -197,22 +228,22 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::EndWhile)?;
 
-        Ok(Instruction::While { cond, instructions })
+        Ok(Spanned { value: Instruction::While { cond, instructions }, line, column })
     }
 
-    fn read(&mut self) -> Result<Instruction> {
-        self.match_token(TokenType::Read)?;
+    fn read(&mut self) -> Result<Spanned<Instruction>> {
+        let &Token { line, column, .. } = self.match_token(TokenType::Read)?;
         self.match_token(TokenType::LeftParen)?;
 
         let args = self.var_list()?;
 
         self.match_token(TokenType::RightParen)?;
 
-        Ok(Instruction::Read(args))
+        Ok(Spanned { value: Instruction::Read(args), line, column })
     }
 
-    fn write(&mut self) -> Result<Instruction> {
-        self.match_token(TokenType::Write)?;
+    fn write(&mut self) -> Result<Spanned<Instruction>> {
+        let &Token { line, column, .. } = self.match_token(TokenType::Write)?;
         self.match_token(TokenType::LeftParen)?;
 
         let mut args = Vec::new();
@@ -227,18 +258,27 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::RightParen)?;
 
-        Ok(Instruction::Write(args))
+        Ok(Spanned { value: Instruction::Write(args), line, column })
     }
 
     // token handlers
-    fn identifier(&mut self) -> Result<String> {
+    fn identifier(&mut self) -> Result<Spanned<String>> {
         let ident = self.match_token(TokenType::Identifier)?;
+        let line = ident.line;
+        let column = ident.column;
+
         let Some(Literal::Identifier(ident)) = &ident.value else { unreachable!("Identifier token must have an identifier value"); };
-        Ok(ident.clone())
+        let clone = ident.clone();
+
+        if self.end_decl && !self.used.contains(&clone) {
+            Err(ParserError::UndefinedIdentifier { name: clone, line, column })
+        } else {
+            Ok(Spanned { value: clone, line, column })
+        }
     }
 
 
-    fn var_list(&mut self) -> Result<Vec<String>> {
+    fn var_list(&mut self) -> Result<Vec<Spanned<String>>> {
         let mut idents = Vec::new();
 
         let id = self.identifier()?;
@@ -258,13 +298,15 @@ impl<'a> Parser<'a> {
         };
 
         match next.kind {
-            TokenType::String | TokenType::Float | TokenType::Int | TokenType::Boolean => Ok(next),
-            _ => Err(ParserError::ExpectedLiteral { line: next.line, column: next.column }),
+            TokenType::String | TokenType::Float | TokenType::Int | TokenType::Bool => Ok(next),
+            _ => Err(ParserError::ExpectedLiteral { found: next.kind, line: next.line, column: next.column }),
         }
     }
 
-    fn primary(&mut self) -> Result<Expr> {
+    fn primary(&mut self) -> Result<Spanned<Expr>> {
         let token = self.peek_token()?;
+        let line = token.line;
+        let column = token.column;
 
         match token.kind {
             TokenType::String | TokenType::Float | TokenType::Int | TokenType::Boolean => {
@@ -272,39 +314,54 @@ impl<'a> Parser<'a> {
                 let value: Value = value.into();
                 self.tokens.read(); // consume the literal
                 
-                Ok(Expr::Literal(Reference::Static(value)))
+                Ok(Spanned { 
+                    value: Expr::Literal(Reference::Static(value)), 
+                    line, column
+                })
             }
             TokenType::Identifier => {
-                let ident = self.identifier()?;
-                Ok(Expr::Literal(Reference::Dynamic(ident)))
+                let ident = self.identifier()?.value;
+                Ok(Spanned {
+                    value: Expr::Literal(Reference::Dynamic(ident)),
+                    line, column
+                })
             }
             TokenType::LeftParen => {
                 self.tokens.read();
                 let expr = self.expr()?;
                 self.match_token(TokenType::RightParen)?;
-                Ok(Expr::Grouping(Box::new(expr)))
+                Ok(Spanned {
+                    value: Expr::Grouping(Box::new(expr)),
+                    line, column
+                })
             }
             _ => Err(ParserError::ExpectedExpr { line: token.line, column: token.column })
         }
     }
 
-    fn neg(&mut self) -> Result<Expr> {
+    fn neg(&mut self) -> Result<Spanned<Expr>> {
         let token = self.peek_token()?;
 
         if token.kind == TokenType::Sub {
-            self.tokens.read();
-            Ok(Expr::Unary { op: UnaryOp::Neg, rhs: Box::new(self.neg()?) })
+            let &Token { line, column, .. } = self.tokens.read().unwrap();
+            Ok(Spanned {
+                value: Expr::Unary { op: UnaryOp::Neg, rhs: Box::new(self.neg()?) },
+                line, column
+            })
         } else {
             self.primary()
         }
     }
 
-    fn not(&mut self) -> Result<Expr> {
+    fn not(&mut self) -> Result<Spanned<Expr>> {
         let token = self.peek_token()?;
 
         if token.kind == TokenType::Not {
-            self.tokens.read();
-            Ok(Expr::Unary { op: UnaryOp::Not, rhs: Box::new(self.not()?) })
+            let &Token { line, column, .. } = self.tokens.read().unwrap();
+            Ok(Spanned {
+                value: Expr::Unary { op: UnaryOp::Not, rhs: Box::new(self.not()?) },
+                line, column
+            })
         } else {
             self.equality()
         }
@@ -325,7 +382,7 @@ impl<'a> Parser<'a> {
     binary_expr!(and, not, TokenType::And);
     binary_expr!(or, and, TokenType::Or);
 
-    fn expr(&mut self) -> Result<Expr> {
+    fn expr(&mut self) -> Result<Spanned<Expr>> {
         self.or()
     }
 
@@ -394,8 +451,9 @@ pub enum ParserError {
         line: usize,
         column: usize,
     },
-    #[error("Expected literal ({line}:{column})")]
+    #[error("Expected literal, found {found:?} ({line}:{column})")]
     ExpectedLiteral {
+        found: TokenType,
         line: usize,
         column: usize,
     },
@@ -414,14 +472,8 @@ pub enum ParserError {
         line: usize,
         column: usize,
     },
-    #[error("Duplicate constant '{name}' ({line}:{column})")]
-    DuplicateConstant {
-        name: String,
-        line: usize,
-        column: usize,
-    },
-    #[error("Duplicate variable '{name}' ({line}:{column})")]
-    DuplicateVariable {
+    #[error("Duplicate declaration '{name}' ({line}:{column})")]
+    DuplicateDeclaration {
         name: String,
         line: usize,
         column: usize,

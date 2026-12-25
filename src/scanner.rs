@@ -131,7 +131,7 @@ impl<'a> Scanner<'a> {
         Self { source: BufferReader::new(source.as_bytes()), start: 0, column: 0, line: 1, line_start: 0 }
     }
 
-    pub fn scan(&mut self) -> Result<Vec<Token>> {
+    pub fn scan(mut self) -> Result<Vec<Token>> {
         let mut tokens = Vec::new();
 
         while !self.source.is_eof() {

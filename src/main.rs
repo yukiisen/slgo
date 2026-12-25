@@ -4,6 +4,7 @@ mod bufreader;
 mod scanner;
 mod ast;
 mod parser;
+mod analyzer;
 
 use std::env;
 use std::fs;
@@ -24,7 +25,7 @@ fn main() -> utils::Result<()> {
     let tokens = Scanner::new(&content).scan()?;
     let ast = Parser::new(&tokens).parse()?;
 
-    println!("{ast:#?}");
+    println!("{ast:?}");
 
     Ok(())
 }
