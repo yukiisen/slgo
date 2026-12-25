@@ -36,11 +36,6 @@ impl<'a, T> BufferReader<'a, T> {
         Some(&self.buffer[self.cursor + 1])
     }
 
-    pub fn peek_back(&self) -> Option<&T> {
-        if self.cursor == 0 { return None };
-        Some(&self.buffer[self.cursor - 1])
-    }
-
     pub fn matches(&mut self, expected: impl PartialEq<T>) -> bool {
         if self.is_eof() { return false };
 

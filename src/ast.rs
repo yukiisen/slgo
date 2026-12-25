@@ -1,12 +1,18 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, ffi::IntoStringError};
 
 use crate::scanner::{Literal, Token, TokenType};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Spanned<T> {
     pub value: T,
     pub line: usize,
     pub column: usize,
+}
+
+impl PartialEq<Spanned<String>> for Spanned<String> {
+    fn eq(&self, other: &Spanned<String>) -> bool {
+        self.value == other.value
+    }
 }
 
 #[derive(Debug)]

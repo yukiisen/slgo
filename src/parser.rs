@@ -40,7 +40,7 @@ type Result<T> = std::result::Result<T, ParserError>;
 
 pub struct Parser<'a> {
     tokens: BufferReader<'a, Token>,
-    used: Vec<String>,
+    used: Vec<Spanned<String>>,
     end_decl: bool
 }
 
@@ -115,7 +115,7 @@ impl<'a> Parser<'a> {
     // subsections
     fn constant(&mut self) -> Result<Option<(String, Value)>> {
         let Ok(ident) = self.identifier() else { return Ok(None) };
-        self.check_dup_decl(&ident.value)?;
+        self.check_dup_decl(&ident)?;
 
         self.match_token(TokenType::Assign)?;
 
@@ -130,13 +130,13 @@ impl<'a> Parser<'a> {
         let mut idents = Vec::new();
 
         let Ok(id) = self.identifier() else { return Ok(None); };
-        self.check_dup_decl(&id.value)?;
+        self.check_dup_decl(&id)?;
         idents.push(id.value);
 
         loop {
             if self.match_token(TokenType::Comma).is_err() { break; }
             let id = self.identifier()?;
-            self.check_dup_decl(&id.value)?;
+            self.check_dup_decl(&id)?;
             idents.push(id.value);
         }
 
@@ -146,10 +146,15 @@ impl<'a> Parser<'a> {
         Ok(Some((idents, token.kind)))
     }
 
-    fn check_dup_decl(&mut self, ident: &String) -> Result<()> {
-        if self.used.contains(ident) {
-            let token = self.tokens.peek_back().expect("we guarantee this from the pevious call to identifier()");
-            Err(ParserError::DuplicateDeclaration { name: ident.clone(), line: token.line, column: token.column })
+    fn check_dup_decl(&mut self, ident: &Spanned<String>) -> Result<()> {
+        if let Some(first) = self.used.iter().find(|e| e.value == ident.value) {
+            Err(ParserError::DuplicateDeclaration { 
+                name: ident.value.clone(), 
+                first_line: first.line,
+                first_column: first.column,
+                second_line: ident.line, 
+                second_column: ident.column 
+            })
         } else {
             self.used.push(ident.clone());
             Ok(())
@@ -268,12 +273,12 @@ impl<'a> Parser<'a> {
         let column = ident.column;
 
         let Some(Literal::Identifier(ident)) = &ident.value else { unreachable!("Identifier token must have an identifier value"); };
-        let clone = ident.clone();
+        let clone = Spanned { value: ident.clone(), line, column };
 
         if self.end_decl && !self.used.contains(&clone) {
-            Err(ParserError::UndefinedIdentifier { name: clone, line, column })
+            Err(ParserError::UndefinedIdentifier { name: clone.value, line, column })
         } else {
-            Ok(Spanned { value: clone, line, column })
+            Ok(clone)
         }
     }
 
@@ -472,11 +477,13 @@ pub enum ParserError {
         line: usize,
         column: usize,
     },
-    #[error("Duplicate declaration '{name}' ({line}:{column})")]
+    #[error("Duplicate declaration '{name}' ({second_line}:{second_column})")]
     DuplicateDeclaration {
         name: String,
-        line: usize,
-        column: usize,
+        first_line: usize,
+        first_column: usize,
+        second_line: usize,
+        second_column: usize,
     },
     #[error("Cannot assign to constant '{name}' ({line}:{column})")]
     ConstantReassignment {
