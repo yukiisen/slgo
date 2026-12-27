@@ -1,6 +1,6 @@
-use std::{collections::HashMap, ffi::IntoStringError};
+use std::collections::HashMap;
 
-use crate::scanner::{Literal, Token, TokenType};
+use crate::scanner::{Literal, TokenType};
 
 #[derive(Debug, Clone)]
 pub struct Spanned<T> {
@@ -25,9 +25,9 @@ pub struct Program {
 
 #[derive(Debug)]
 pub enum Value {
-    String(String), 
-    Float(f64), 
-    Int(i64), 
+    String(String),
+    Float(f64),
+    Int(i64),
     Bool(bool),
 }
 
@@ -51,7 +51,8 @@ pub enum Reference {
 
 #[derive(Debug)]
 pub enum UnaryOp {
-    Neg, Not
+    Neg,
+    Not,
 }
 
 #[derive(Debug)]
@@ -59,14 +60,14 @@ pub enum Expr {
     Binary {
         lhs: Box<Spanned<Expr>>,
         op: TokenType,
-        rhs: Box<Spanned<Expr>>
+        rhs: Box<Spanned<Expr>>,
     },
     Grouping(Box<Spanned<Expr>>),
     Literal(Reference),
     Unary {
         op: UnaryOp,
-        rhs: Box<Spanned<Expr>>
-    }
+        rhs: Box<Spanned<Expr>>,
+    },
 }
 
 #[derive(Debug)]
@@ -87,5 +88,5 @@ pub enum Instruction {
     While {
         cond: Spanned<Expr>,
         instructions: Vec<Spanned<Instruction>>,
-    }
+    },
 }

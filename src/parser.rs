@@ -1,10 +1,9 @@
 use std::collections::HashMap;
-use std::ops::RangeInclusive;
 
 use crate::analyzer::analyze_program;
-use crate::scanner::{Literal, TokenType};
-use crate::{ast::*, scanner::Token};
+use crate::ast::*;
 use crate::bufreader::BufferReader;
+use crate::scanner::{Literal, Token, TokenType};
 use thiserror::Error;
 
 macro_rules! binary_expr {
@@ -41,12 +40,16 @@ type Result<T> = std::result::Result<T, ParserError>;
 pub struct Parser<'a> {
     tokens: BufferReader<'a, Token>,
     used: Vec<Spanned<String>>,
-    end_decl: bool
+    end_decl: bool,
 }
 
 impl<'a> Parser<'a> {
     pub fn new(tokens: &'a [Token]) -> Self {
-        Self { tokens: BufferReader::new(tokens), used: Vec::new(), end_decl: false }
+        Self {
+            tokens: BufferReader::new(tokens),
+            used: Vec::new(),
+            end_decl: false,
+        }
     }
 
     pub fn parse(mut self) -> Result<Program> {
@@ -73,7 +76,9 @@ impl<'a> Parser<'a> {
     fn constants(&mut self) -> Result<HashMap<String, Value>> {
         let mut out = HashMap::new();
 
-        if self.match_token(TokenType::Constants).is_err() { return Ok(out); }
+        if self.match_token(TokenType::Constants).is_err() {
+            return Ok(out);
+        }
 
         while let Some((ident, value)) = self.constant()? {
             out.insert(ident, value);
@@ -85,7 +90,9 @@ impl<'a> Parser<'a> {
     fn variables(&mut self) -> Result<HashMap<String, Value>> {
         let mut out = HashMap::new();
 
-        if self.match_token(TokenType::Variables).is_err() { return Ok(out); }
+        if self.match_token(TokenType::Variables).is_err() {
+            return Ok(out);
+        }
 
         while let Some((idents, v_type)) = self.variable()? {
             for ident in idents {
@@ -116,7 +123,9 @@ impl<'a> Parser<'a> {
 
     // subsections
     fn constant(&mut self) -> Result<Option<(String, Value)>> {
-        let Ok(ident) = self.identifier() else { return Ok(None) };
+        let Ok(ident) = self.identifier() else {
+            return Ok(None);
+        };
         self.check_dup_decl(&ident)?;
 
         self.match_token(TokenType::Assign)?;
@@ -131,12 +140,16 @@ impl<'a> Parser<'a> {
     fn variable(&mut self) -> Result<Option<(Vec<String>, TokenType)>> {
         let mut idents = Vec::new();
 
-        let Ok(id) = self.identifier() else { return Ok(None); };
+        let Ok(id) = self.identifier() else {
+            return Ok(None);
+        };
         self.check_dup_decl(&id)?;
         idents.push(id.value);
 
         loop {
-            if self.match_token(TokenType::Comma).is_err() { break; }
+            if self.match_token(TokenType::Comma).is_err() {
+                break;
+            }
             let id = self.identifier()?;
             self.check_dup_decl(&id)?;
             idents.push(id.value);
@@ -150,12 +163,12 @@ impl<'a> Parser<'a> {
 
     fn check_dup_decl(&mut self, ident: &Spanned<String>) -> Result<()> {
         if let Some(first) = self.used.iter().find(|e| e.value == ident.value) {
-            Err(ParserError::DuplicateDeclaration { 
-                name: ident.value.clone(), 
+            Err(ParserError::DuplicateDeclaration {
+                name: ident.value.clone(),
                 first_line: first.line,
                 first_column: first.column,
-                second_line: ident.line, 
-                second_column: ident.column 
+                second_line: ident.line,
+                second_column: ident.column,
             })
         } else {
             self.used.push(ident.clone());
@@ -172,7 +185,12 @@ impl<'a> Parser<'a> {
             TokenType::While => self.while_loop()?,
             TokenType::Read => self.read()?,
             TokenType::Write => self.write()?,
-            _ => return Err(ParserError::ExpectedInstruction { line: inst.line, column: inst.column })
+            _ => {
+                return Err(ParserError::ExpectedInstruction {
+                    line: inst.line,
+                    column: inst.column,
+                });
+            }
         };
 
         Ok(instruction)
@@ -183,22 +201,32 @@ impl<'a> Parser<'a> {
         self.match_token(TokenType::Assign)?;
         let expr = self.expr()?;
 
-        Ok(Spanned { column: ident.column, line: ident.line, value: Instruction::Assign { lhs: ident, rhs: expr } })
+        Ok(Spanned {
+            column: ident.column,
+            line: ident.line,
+            value: Instruction::Assign {
+                lhs: ident,
+                rhs: expr,
+            },
+        })
     }
 
     fn condition(&mut self) -> Result<Spanned<Instruction>> {
         let mut cases = Vec::new();
 
         let &Token { line, column, .. } = self.tokens.peek().unwrap(); // guaranteed from the parent
-                                                                       // call
-        
+        // call
+
         while matches!(self.peek_token()?.kind, TokenType::If | TokenType::ElseIf) {
             self.tokens.read(); // consume if/elseif
             let cond = self.expr()?;
             self.match_token(TokenType::Then)?;
 
             let mut instructions = Vec::new();
-            while !matches!(self.peek_token()?.kind, TokenType::ElseIf | TokenType::Else | TokenType::EndIf) {
+            while !matches!(
+                self.peek_token()?.kind,
+                TokenType::ElseIf | TokenType::Else | TokenType::EndIf
+            ) {
                 instructions.push(self.instruction()?);
             }
 
@@ -208,7 +236,11 @@ impl<'a> Parser<'a> {
         if self.peek_token()?.kind == TokenType::Else {
             let &Token { line, column, .. } = self.tokens.read().unwrap(); // consume else
 
-            let cond = Spanned { value: Expr::Literal(Reference::Static(Value::Bool(true))), column, line };
+            let cond = Spanned {
+                value: Expr::Literal(Reference::Static(Value::Bool(true))),
+                column,
+                line,
+            };
 
             let mut instructions = Vec::new();
             while self.peek_token()?.kind != TokenType::EndIf {
@@ -220,7 +252,11 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::EndIf)?;
 
-        Ok(Spanned { value: Instruction::Condition(cases), line, column })
+        Ok(Spanned {
+            value: Instruction::Condition(cases),
+            line,
+            column,
+        })
     }
 
     fn while_loop(&mut self) -> Result<Spanned<Instruction>> {
@@ -235,7 +271,11 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::EndWhile)?;
 
-        Ok(Spanned { value: Instruction::While { cond, instructions }, line, column })
+        Ok(Spanned {
+            value: Instruction::While { cond, instructions },
+            line,
+            column,
+        })
     }
 
     fn read(&mut self) -> Result<Spanned<Instruction>> {
@@ -246,7 +286,11 @@ impl<'a> Parser<'a> {
 
         self.match_token(TokenType::RightParen)?;
 
-        Ok(Spanned { value: Instruction::Read(args), line, column })
+        Ok(Spanned {
+            value: Instruction::Read(args),
+            line,
+            column,
+        })
     }
 
     fn write(&mut self) -> Result<Spanned<Instruction>> {
@@ -259,13 +303,19 @@ impl<'a> Parser<'a> {
         args.push(id);
 
         loop {
-            if self.match_token(TokenType::Comma).is_err() { break; }
+            if self.match_token(TokenType::Comma).is_err() {
+                break;
+            }
             args.push(self.expr()?);
         }
 
         self.match_token(TokenType::RightParen)?;
 
-        Ok(Spanned { value: Instruction::Write(args), line, column })
+        Ok(Spanned {
+            value: Instruction::Write(args),
+            line,
+            column,
+        })
     }
 
     // token handlers
@@ -274,16 +324,25 @@ impl<'a> Parser<'a> {
         let line = ident.line;
         let column = ident.column;
 
-        let Some(Literal::Identifier(ident)) = &ident.value else { unreachable!("Identifier token must have an identifier value"); };
-        let clone = Spanned { value: ident.clone(), line, column };
+        let Some(Literal::Identifier(ident)) = &ident.value else {
+            unreachable!("Identifier token must have an identifier value");
+        };
+        let clone = Spanned {
+            value: ident.clone(),
+            line,
+            column,
+        };
 
         if self.end_decl && !self.used.contains(&clone) {
-            Err(ParserError::UndefinedIdentifier { name: clone.value, line, column })
+            Err(ParserError::UndefinedIdentifier {
+                name: clone.value,
+                line,
+                column,
+            })
         } else {
             Ok(clone)
         }
     }
-
 
     fn var_list(&mut self) -> Result<Vec<Spanned<String>>> {
         let mut idents = Vec::new();
@@ -292,7 +351,9 @@ impl<'a> Parser<'a> {
         idents.push(id);
 
         loop {
-            if self.match_token(TokenType::Comma).is_err() { break; }
+            if self.match_token(TokenType::Comma).is_err() {
+                break;
+            }
             idents.push(self.identifier()?);
         }
 
@@ -306,7 +367,11 @@ impl<'a> Parser<'a> {
 
         match next.kind {
             TokenType::String | TokenType::Float | TokenType::Int | TokenType::Bool => Ok(next),
-            _ => Err(ParserError::ExpectedLiteral { found: next.kind, line: next.line, column: next.column }),
+            _ => Err(ParserError::ExpectedLiteral {
+                found: next.kind,
+                line: next.line,
+                column: next.column,
+            }),
         }
     }
 
@@ -317,20 +382,24 @@ impl<'a> Parser<'a> {
 
         match token.kind {
             TokenType::String | TokenType::Float | TokenType::Int | TokenType::Bool => {
-                let Some(value) = &token.value else { unreachable!("Literal tokens should always have a value") };
+                let Some(value) = &token.value else {
+                    unreachable!("Literal tokens should always have a value")
+                };
                 let value: Value = value.into();
                 self.tokens.read(); // consume the literal
-                
-                Ok(Spanned { 
-                    value: Expr::Literal(Reference::Static(value)), 
-                    line, column
+
+                Ok(Spanned {
+                    value: Expr::Literal(Reference::Static(value)),
+                    line,
+                    column,
                 })
             }
             TokenType::Identifier => {
                 let ident = self.identifier()?.value;
                 Ok(Spanned {
                     value: Expr::Literal(Reference::Dynamic(ident)),
-                    line, column
+                    line,
+                    column,
                 })
             }
             TokenType::LeftParen => {
@@ -339,10 +408,14 @@ impl<'a> Parser<'a> {
                 self.match_token(TokenType::RightParen)?;
                 Ok(Spanned {
                     value: Expr::Grouping(Box::new(expr)),
-                    line, column
+                    line,
+                    column,
                 })
             }
-            _ => Err(ParserError::ExpectedExpr { line: token.line, column: token.column })
+            _ => Err(ParserError::ExpectedExpr {
+                line: token.line,
+                column: token.column,
+            }),
         }
     }
 
@@ -352,8 +425,12 @@ impl<'a> Parser<'a> {
         if token.kind == TokenType::Sub {
             let &Token { line, column, .. } = self.tokens.read().unwrap();
             Ok(Spanned {
-                value: Expr::Unary { op: UnaryOp::Neg, rhs: Box::new(self.neg()?) },
-                line, column
+                value: Expr::Unary {
+                    op: UnaryOp::Neg,
+                    rhs: Box::new(self.neg()?),
+                },
+                line,
+                column,
             })
         } else {
             self.primary()
@@ -366,25 +443,32 @@ impl<'a> Parser<'a> {
         if token.kind == TokenType::Not {
             let &Token { line, column, .. } = self.tokens.read().unwrap();
             Ok(Spanned {
-                value: Expr::Unary { op: UnaryOp::Not, rhs: Box::new(self.not()?) },
-                line, column
+                value: Expr::Unary {
+                    op: UnaryOp::Not,
+                    rhs: Box::new(self.not()?),
+                },
+                line,
+                column,
             })
         } else {
             self.equality()
         }
     }
 
-    binary_expr!(factor, neg, TokenType::Mul | TokenType::Mod | TokenType::IntDiv | TokenType::Div);
+    binary_expr!(
+        factor,
+        neg,
+        TokenType::Mul | TokenType::Mod | TokenType::IntDiv | TokenType::Div
+    );
     binary_expr!(term, factor, TokenType::Add | TokenType::Sub);
 
-    binary_expr!(comparison, term,
-        TokenType::Greater | TokenType::Less |
-        TokenType::GreaterEql | TokenType::LessEql
+    binary_expr!(
+        comparison,
+        term,
+        TokenType::Greater | TokenType::Less | TokenType::GreaterEql | TokenType::LessEql
     );
 
-    binary_expr!(equality, comparison,
-        TokenType::Eql | TokenType::NotEql
-    );
+    binary_expr!(equality, comparison, TokenType::Eql | TokenType::NotEql);
 
     binary_expr!(and, not, TokenType::And);
     binary_expr!(or, and, TokenType::Or);
@@ -400,7 +484,10 @@ impl<'a> Parser<'a> {
 
         match next.kind {
             TokenType::Real | TokenType::Integer | TokenType::Boolean => Ok(next),
-            _ => Err(ParserError::ExpectedType { line: next.line, column: next.column }),
+            _ => Err(ParserError::ExpectedType {
+                line: next.line,
+                column: next.column,
+            }),
         }
     }
 
@@ -415,13 +502,22 @@ impl<'a> Parser<'a> {
                 unreachable!("EOF token should always exist");
             };
 
-            return Ok(next)
+            return Ok(next);
         }
 
         if next.kind == TokenType::Eof {
-            Err(ParserError::UnexpectedEof { expected: t, line: next.line, column: next.column })
+            Err(ParserError::UnexpectedEof {
+                expected: t,
+                line: next.line,
+                column: next.column,
+            })
         } else {
-            Err(ParserError::ExpectedToken { expected: t, found: next.kind, line: next.line, column: next.column })
+            Err(ParserError::ExpectedToken {
+                expected: t,
+                found: next.kind,
+                line: next.line,
+                column: next.column,
+            })
         }
     }
 
@@ -431,7 +527,11 @@ impl<'a> Parser<'a> {
         };
 
         if next.kind == TokenType::Eof {
-            Err(ParserError::UnexpectedEof { expected: TokenType::Instuction, line: next.line, column: next.column })
+            Err(ParserError::UnexpectedEof {
+                expected: TokenType::Instuction,
+                line: next.line,
+                column: next.column,
+            })
         } else {
             Ok(next)
         }
@@ -454,10 +554,7 @@ pub enum ParserError {
         column: usize,
     },
     #[error("Expected identifier ({line}:{column})")]
-    ExpectedIdentifier {
-        line: usize,
-        column: usize,
-    },
+    ExpectedIdentifier { line: usize, column: usize },
     #[error("Expected literal, found {found:?} ({line}:{column})")]
     ExpectedLiteral {
         found: TokenType,
@@ -465,20 +562,11 @@ pub enum ParserError {
         column: usize,
     },
     #[error("Expected type ({line}:{column})")]
-    ExpectedType {
-        line: usize,
-        column: usize,
-    },
+    ExpectedType { line: usize, column: usize },
     #[error("Expected expression ({line}:{column})")]
-    ExpectedExpr {
-        line: usize,
-        column: usize,
-    },
+    ExpectedExpr { line: usize, column: usize },
     #[error("Expected instruction ({line}:{column})")]
-    ExpectedInstruction {
-        line: usize,
-        column: usize,
-    },
+    ExpectedInstruction { line: usize, column: usize },
     #[error("Duplicate declaration '{name}' ({second_line}:{second_column})")]
     DuplicateDeclaration {
         name: String,
@@ -499,10 +587,10 @@ pub enum ParserError {
         line: usize,
         column: usize,
     },
-    #[error("Type mismatch: expected {expected}, found {found} ({line}:{column})")]
+    #[error("Type mismatch: expected {expected:?}, found {found:?} ({line}:{column})")]
     TypeMismatch {
-        expected: String,
-        found: String,
+        expected: TokenType,
+        found: TokenType,
         line: usize,
         column: usize,
     },

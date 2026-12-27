@@ -1,62 +1,93 @@
 use crate::bufreader::*;
-use std::num::ParseFloatError;
-use std::str::FromStr;
 use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::LazyLock;
 use thiserror::Error;
 
-static KEYWORDS: LazyLock<HashMap<&str, TokenType>> = std::sync::LazyLock::new(|| std::collections::HashMap::from([
-    ("Algorithm", TokenType::Algorithm),
-    ("Real"     , TokenType::Real),
-    ("Integer"  , TokenType::Integer),
-    ("Boolean"  , TokenType::Boolean),
-    ("Variables", TokenType::Variables),
-    ("Constants", TokenType::Constants),
-    ("Begin"    , TokenType::Begin),
-    ("End"      , TokenType::End),
-    ("Write"    , TokenType::Write),
-    ("Read"     , TokenType::Read),
-    ("If"       , TokenType::If),
-    ("Then"     , TokenType::Then),
-    ("ElseIf"   , TokenType::ElseIf),
-    ("Else"     , TokenType::Else),
-    ("EndIf"    , TokenType::EndIf),
-    ("While"    , TokenType::While),
-    ("Do"       , TokenType::Do),
-    ("EndWhile" , TokenType::EndWhile),
-    ("or"       , TokenType::Or),
-    ("and"      , TokenType::And),
-    ("not"      , TokenType::Not),
-    ("div"      , TokenType::IntDiv),
-    ("mod"      , TokenType::Mod),
-    ("True"     , TokenType::Bool),
-    ("False"    , TokenType::Bool),
-]));
-
+static KEYWORDS: LazyLock<HashMap<&str, TokenType>> = std::sync::LazyLock::new(|| {
+    std::collections::HashMap::from([
+        ("Algorithm", TokenType::Algorithm),
+        ("Real", TokenType::Real),
+        ("Integer", TokenType::Integer),
+        ("Boolean", TokenType::Boolean),
+        ("Variables", TokenType::Variables),
+        ("Constants", TokenType::Constants),
+        ("Begin", TokenType::Begin),
+        ("End", TokenType::End),
+        ("Write", TokenType::Write),
+        ("Read", TokenType::Read),
+        ("If", TokenType::If),
+        ("Then", TokenType::Then),
+        ("ElseIf", TokenType::ElseIf),
+        ("Else", TokenType::Else),
+        ("EndIf", TokenType::EndIf),
+        ("While", TokenType::While),
+        ("Do", TokenType::Do),
+        ("EndWhile", TokenType::EndWhile),
+        ("or", TokenType::Or),
+        ("and", TokenType::And),
+        ("not", TokenType::Not),
+        ("div", TokenType::IntDiv),
+        ("mod", TokenType::Mod),
+        ("True", TokenType::Bool),
+        ("False", TokenType::Bool),
+    ])
+});
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum TokenType {
     // one character
-    Comma, Colon, 
-    Eql, Greater, Less, 
-    Add, Sub, Div, Mul,
-    LeftParen, RightParen,
+    Comma,
+    Colon,
+    Eql,
+    Greater,
+    Less,
+    Add,
+    Sub,
+    Div,
+    Mul,
+    LeftParen,
+    RightParen,
 
     // two characters
-    Assign, GreaterEql, LessEql, NotEql,
+    Assign,
+    GreaterEql,
+    LessEql,
+    NotEql,
 
     // literals
-    Identifier, String, Float, Int, Bool,
+    Identifier,
+    String,
+    Float,
+    Int,
+    Bool,
 
-    // types 
-    Real, Integer, Boolean,
+    // types
+    Real,
+    Integer,
+    Boolean,
 
     // keywords
-    Algorithm, Constants, Variables, 
-    Begin, End, Write, Read, 
-    If, Then, ElseIf, EndIf, Else, 
-    While, Do, EndWhile,
-    Or, And, Not, IntDiv, Mod,
+    Algorithm,
+    Constants,
+    Variables,
+    Begin,
+    End,
+    Write,
+    Read,
+    If,
+    Then,
+    ElseIf,
+    EndIf,
+    Else,
+    While,
+    Do,
+    EndWhile,
+    Or,
+    And,
+    Not,
+    IntDiv,
+    Mod,
 
     Instuction,
 
@@ -65,10 +96,10 @@ pub enum TokenType {
 
 #[derive(Debug, PartialEq)]
 pub enum Literal {
-    Identifier(String), 
-    String(String), 
-    Float(f64), 
-    Int(i64), 
+    Identifier(String),
+    String(String),
+    Float(f64),
+    Int(i64),
     Bool(bool),
 }
 
@@ -93,7 +124,7 @@ pub struct Token {
     pub kind: TokenType,
     pub value: Option<Literal>,
     pub line: usize,
-    pub column: usize
+    pub column: usize,
 }
 
 #[derive(Error, Debug)]
@@ -105,15 +136,9 @@ pub enum ScannerError {
         column: usize,
     },
     #[error("Unterminated string ({line}:{column})")]
-    UnterminatedString {
-        line: usize,
-        column: usize,
-    },
+    UnterminatedString { line: usize, column: usize },
     #[error("Invalid number ({line}:{column})")]
-    InvalidNumber {
-        line: usize,
-        column: usize,
-    },
+    InvalidNumber { line: usize, column: usize },
 }
 
 type Result<T> = std::result::Result<T, ScannerError>;
@@ -128,7 +153,13 @@ pub struct Scanner<'a> {
 
 impl<'a> Scanner<'a> {
     pub fn new(source: &'a str) -> Self {
-        Self { source: BufferReader::new(source.as_bytes()), start: 0, column: 0, line: 1, line_start: 0 }
+        Self {
+            source: BufferReader::new(source.as_bytes()),
+            start: 0,
+            column: 0,
+            line: 1,
+            line_start: 0,
+        }
     }
 
     pub fn scan(mut self) -> Result<Vec<Token>> {
@@ -142,31 +173,39 @@ impl<'a> Scanner<'a> {
             }
         }
 
-        tokens.push(Token { kind: TokenType::Eof, value: None, line: self.line, column: self.column });
+        tokens.push(Token {
+            kind: TokenType::Eof,
+            value: None,
+            line: self.line,
+            column: self.column,
+        });
         Ok(tokens)
     }
 
     fn get_token(&mut self) -> Result<Option<Token>> {
-        let c = *self.source.read()
+        let c = *self
+            .source
+            .read()
             .expect("get_token requires checking eof first"); // this should not panic unless something unexpected
-                                                              // happens
+        // happens
         self.column = self.start - self.line_start + 1;
-        
-        match c as char {
 
+        match c as char {
             // one character tokens
             ',' | '=' | '+' | '-' | '*' | '(' | ')' => {
-                return Ok(Some(Token { 
-                    kind: TokenType::single(c as char).expect("match arm should only include safe single character tokens"), 
+                return Ok(Some(Token {
+                    kind: TokenType::single(c as char)
+                        .expect("match arm should only include safe single character tokens"),
                     value: None,
-                    line: self.line, column: self.column 
-                }))
-            },
+                    line: self.line,
+                    column: self.column,
+                }));
+            }
 
             '\n' => {
                 self.line += 1;
                 self.line_start = self.source.cursor;
-                return Ok(None)
+                return Ok(None);
             }
 
             // two character tokens
@@ -178,57 +217,101 @@ impl<'a> Scanner<'a> {
                     }
                     Ok(None)
                 } else {
-                    Ok(Some(Token { 
-                        kind: TokenType::single(c as char).expect("match arm should only include safe single character tokens"), 
+                    Ok(Some(Token {
+                        kind: TokenType::single(c as char)
+                            .expect("match arm should only include safe single character tokens"),
                         value: None,
-                        line: self.line, column: self.column 
+                        line: self.line,
+                        column: self.column,
                     }))
                 };
             }
 
             ':' => {
                 return if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::Assign, value: None, line: self.line, column: self.column }))
+                    Ok(Some(Token {
+                        kind: TokenType::Assign,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Colon, value: None, line: self.line, column: self.column }))
-                }
+                    Ok(Some(Token {
+                        kind: TokenType::Colon,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
+                };
             }
 
             '<' => {
                 return if self.source.matches('>' as u8) {
-                    Ok(Some(Token { kind: TokenType::NotEql, value: None, line: self.line, column: self.column }))
+                    Ok(Some(Token {
+                        kind: TokenType::NotEql,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
                 } else if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::LessEql, value: None, line: self.line, column: self.column }))
+                    Ok(Some(Token {
+                        kind: TokenType::LessEql,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Less, value: None, line: self.line, column: self.column }))
-                }
+                    Ok(Some(Token {
+                        kind: TokenType::Less,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
+                };
             }
 
             '>' => {
                 return if self.source.matches('=' as u8) {
-                    Ok(Some(Token { kind: TokenType::GreaterEql, value: None, line: self.line, column: self.column }))
+                    Ok(Some(Token {
+                        kind: TokenType::GreaterEql,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
                 } else {
-                    Ok(Some(Token { kind: TokenType::Greater, value: None, line: self.line, column: self.column }))
-                }
+                    Ok(Some(Token {
+                        kind: TokenType::Greater,
+                        value: None,
+                        line: self.line,
+                        column: self.column,
+                    }))
+                };
             }
 
             // strings
             '"' => {
                 if !self.source.skip_until('"' as u8) {
-                    return Err(ScannerError::UnterminatedString { line: self.line, column: self.column });
+                    return Err(ScannerError::UnterminatedString {
+                        line: self.line,
+                        column: self.column,
+                    });
                 }
 
-                let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
+                let chars = self
+                    .source
+                    .slice_to_cursor(self.start)
+                    .iter()
+                    .map(|&e| e as char);
                 let end = chars.len() - 2;
 
                 let content = String::from_iter(chars.skip(1).take(end));
-                
-                return Ok(Some(Token { 
+
+                return Ok(Some(Token {
                     kind: TokenType::String,
                     value: Some(Literal::String(content)),
-                    line: self.line, 
-                    column: self.column 
-                }))
+                    line: self.line,
+                    column: self.column,
+                }));
             }
 
             // non effective
@@ -240,29 +323,59 @@ impl<'a> Scanner<'a> {
         if is_digit(c as char) {
             let mut is_float = false;
 
-            while is_digit(*self.source.peek().unwrap_or(&0) as char) { self.source.read(); }
+            while is_digit(*self.source.peek().unwrap_or(&0) as char) {
+                self.source.read();
+            }
 
             if self.source.matches('.' as u8) {
                 is_float = true;
-                while is_digit(*self.source.peek().unwrap_or(&0) as char) { self.source.read(); }
+                while is_digit(*self.source.peek().unwrap_or(&0) as char) {
+                    self.source.read();
+                }
             }
-            
-            let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
+
+            let chars = self
+                .source
+                .slice_to_cursor(self.start)
+                .iter()
+                .map(|&e| e as char);
             let content = String::from_iter(chars);
 
             return if is_float {
-                let num = f64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
-                Ok(Some(Token { kind: TokenType::Float, value: Some(Literal::Float(num)), line: self.line, column: self.column }))
+                let num = f64::from_str(&content).map_err(|_| ScannerError::InvalidNumber {
+                    line: self.line,
+                    column: self.column,
+                })?;
+                Ok(Some(Token {
+                    kind: TokenType::Float,
+                    value: Some(Literal::Float(num)),
+                    line: self.line,
+                    column: self.column,
+                }))
             } else {
-                let num = i64::from_str(&content).map_err(|e| ScannerError::InvalidNumber { line: self.line, column: self.column })?;
-                Ok(Some(Token { kind: TokenType::Int, value: Some(Literal::Int(num)), line: self.line, column: self.column }))
-            }
+                let num = i64::from_str(&content).map_err(|_| ScannerError::InvalidNumber {
+                    line: self.line,
+                    column: self.column,
+                })?;
+                Ok(Some(Token {
+                    kind: TokenType::Int,
+                    value: Some(Literal::Int(num)),
+                    line: self.line,
+                    column: self.column,
+                }))
+            };
         }
-    
-        if is_alpha(c as char) {
-            while is_alpha_num(*self.source.peek().unwrap_or(&0) as char) { self.source.read(); }
 
-            let chars = self.source.slice_to_cursor(self.start).iter().map(|&e| e as char);
+        if is_alpha(c as char) {
+            while is_alpha_num(*self.source.peek().unwrap_or(&0) as char) {
+                self.source.read();
+            }
+
+            let chars = self
+                .source
+                .slice_to_cursor(self.start)
+                .iter()
+                .map(|&e| e as char);
             let content = String::from_iter(chars);
 
             return if let Some(&keyword) = KEYWORDS.get(&content.as_str()) {
@@ -275,13 +388,27 @@ impl<'a> Scanner<'a> {
                     }
                 }
 
-                Ok(Some(Token { kind: keyword, value, line: self.line, column: self.column }))
+                Ok(Some(Token {
+                    kind: keyword,
+                    value,
+                    line: self.line,
+                    column: self.column,
+                }))
             } else {
-                Ok(Some(Token { kind: TokenType::Identifier, value: Some(Literal::Identifier(content)), line: self.line, column: self.column })) 
-            }
+                Ok(Some(Token {
+                    kind: TokenType::Identifier,
+                    value: Some(Literal::Identifier(content)),
+                    line: self.line,
+                    column: self.column,
+                }))
+            };
         }
 
-        Err(ScannerError::UnexpectedToken { token: c as char, line: self.line, column: self.column })
+        Err(ScannerError::UnexpectedToken {
+            token: c as char,
+            line: self.line,
+            column: self.column,
+        })
     }
 }
 
@@ -326,7 +453,12 @@ mod tests {
     }
 
     fn token(kind: TokenType, value: Option<Literal>, line: usize, column: usize) -> Token {
-        Token { kind, value, line, column }
+        Token {
+            kind,
+            value,
+            line,
+            column,
+        }
     }
 
     fn identifier(name: &str) -> Option<Literal> {
@@ -601,7 +733,10 @@ mod tests {
     fn comment_handles_windows_line_endings() {
         let tokens = scan("// comment\r\nx");
 
-        assert_eq!(tokens[0], token(TokenType::Identifier, identifier("x"), 2, 1));
+        assert_eq!(
+            tokens[0],
+            token(TokenType::Identifier, identifier("x"), 2, 1)
+        );
     }
 
     #[test]
@@ -636,7 +771,10 @@ mod tests {
     fn tabs_advance_the_column() {
         let tokens = scan("\tx");
 
-        assert_eq!(tokens[0], token(TokenType::Identifier, identifier("x"), 1, 2));
+        assert_eq!(
+            tokens[0],
+            token(TokenType::Identifier, identifier("x"), 1, 2)
+        );
     }
 
     #[test]
